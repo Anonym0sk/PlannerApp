@@ -4,9 +4,7 @@ namespace PlannerApp
 {
     public class Event
     {
-        private static int _nextId = 1;
-
-        public int Id { get; internal set; }
+        public Guid Id { get; init; } = Guid.NewGuid();
         public string Name { get; set; } = "";
         public string Category { get; set; } = "";
         public string Description { get; set; } = "";
@@ -14,11 +12,5 @@ namespace PlannerApp
         public DateTime Start { get; set; } = DateTime.Now;
         public DateTime? End { get; set; } = null;
         public bool IsAllDay { get; set; }
-
-        public Event()
-        {
-            Id = _nextId;
-            _nextId++;
-        }
     }
 }

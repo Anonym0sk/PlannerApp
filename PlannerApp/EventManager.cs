@@ -22,7 +22,7 @@ namespace PlannerApp
             return new List<Event>(_events);
         }
 
-        public Event? GetEventById(int id)
+        public Event? GetEventById(Guid id)
         {
             foreach (Event e in _events)
             {
@@ -108,7 +108,7 @@ namespace PlannerApp
             return true;
         }
 
-        public bool DeleteEvent(int id)
+        public bool DeleteEvent(Guid id)
         {
             Event? toDelete = GetEventById(id);
 

@@ -33,7 +33,7 @@ namespace PlannerApp.Tests
 
             Assert.True(result);
             Assert.Single(all);
-            Assert.True(all[0].Id > 0);
+            Assert.NotEqual(Guid.Empty, all[0].Id);
             Assert.Equal("Meeting", all[0].Name);
             Assert.Equal("Work", all[0].Category);
             Assert.Equal("Sprint planning", all[0].Description);
@@ -303,14 +303,24 @@ namespace PlannerApp.Tests
             Assert.Equal("Target", found.Name);
         }
 
-        [Theory]
-        [InlineData(0)]
-        [InlineData(-1)]
-        [InlineData(999)]
-        public void GetEventById_InvalidOrNonExistingId_ReturnsNull(int invalidId)
+        [Fact]
+        public void GetEventById_InvalidId_ReturnsNull()
         {
+            Guid invalidId = Guid.Empty;
+
             EventManager manager = new EventManager();
             manager.AddEvent(new Event {Name = "Existing"});
+
+            Assert.Null(manager.GetEventById(invalidId));
+        }
+
+        [Fact]
+        public void GetEventById_NonExistingId_ReturnsNull()
+        {
+            Guid invalidId = Guid.NewGuid();
+
+            EventManager manager = new EventManager();
+            manager.AddEvent(new Event { Name = "Existing" });
 
             Assert.Null(manager.GetEventById(invalidId));
         }
@@ -575,7 +585,7 @@ namespace PlannerApp.Tests
         public void UpdateEvent_NonExistingId_ReturnsFalse()
         {
             EventManager manager = new EventManager();
-            Event nonExisting = new Event {Id = 999, Name = "Ghost"};
+            Event nonExisting = new Event {Name = "Ghost"};
 
             Assert.False(manager.UpdateEvent(nonExisting));
         }
@@ -612,13 +622,25 @@ namespace PlannerApp.Tests
             Assert.False(manager.DeleteEvent(e1.Id));
         }
 
-        [Theory]
-        [InlineData(0)]
-        [InlineData(-5)]
-        [InlineData(999)]
-        public void DeleteEvent_InvalidOrNonExistingId_ReturnsFalse(int invalidId)
+        [Fact]
+        public void DeleteEvent_InvalidId_ReturnsNull()
         {
+            Guid invalidId = Guid.Empty;
+
             EventManager manager = new EventManager();
+            manager.AddEvent(new Event { Name = "Existing" });
+
+            Assert.False(manager.DeleteEvent(invalidId));
+        }
+
+        [Fact]
+        public void DeleteEvent_NonExistingId_ReturnsNull()
+        {
+            Guid invalidId = Guid.NewGuid();
+
+            EventManager manager = new EventManager();
+            manager.AddEvent(new Event { Name = "Existing" });
+
             Assert.False(manager.DeleteEvent(invalidId));
         }
     }
