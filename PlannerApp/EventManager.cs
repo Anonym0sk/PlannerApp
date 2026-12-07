@@ -1,11 +1,21 @@
-﻿using System;
+﻿using PlannerApp.Data;
+using System;
 using System.Collections.Generic;
 
 namespace PlannerApp
 {
     public class EventManager
     {
-        private List<Event> _events = new List<Event>();
+        private readonly List<Event> _events;
+        private readonly IEventStorage _storage;
+
+        public EventManager(IEventStorage storage)
+        {
+            ArgumentNullException.ThrowIfNull(storage);
+
+            _storage = storage;
+            _events = _storage.LoadAll() ?? new List<Event>();
+        }
 
         public bool AddEvent(Event newEvent)
         {
@@ -14,6 +24,8 @@ namespace PlannerApp
                 return false;
 
             _events.Add(newEvent);
+            _storage.SaveAll(_events);
+
             return true;
         }
 
@@ -105,6 +117,8 @@ namespace PlannerApp
             toUpdate.End = updatedEvent.End;
             toUpdate.IsAllDay = updatedEvent.IsAllDay;
 
+            _storage.SaveAll(_events);
+
             return true;
         }
 
@@ -116,6 +130,8 @@ namespace PlannerApp
                 return false;
 
             _events.Remove(toDelete);
+            _storage.SaveAll(_events);
+
             return true;
         }
 
