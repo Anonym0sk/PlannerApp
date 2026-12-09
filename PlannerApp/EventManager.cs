@@ -53,8 +53,7 @@ namespace PlannerApp
 
             foreach (Event e in _events)
             {
-                if (e.Name != null &&
-                    e.Name.Contains(name, StringComparison.OrdinalIgnoreCase))
+                if (e.Name.Contains(name, StringComparison.OrdinalIgnoreCase))
                 {
                     matchingEvents.Add(e);
                 }
@@ -71,8 +70,7 @@ namespace PlannerApp
 
             foreach (Event e in _events)
             {
-                if (e.Category != null &&
-                    e.Category.Contains(category, StringComparison.OrdinalIgnoreCase))
+                if (e.Category.Contains(category, StringComparison.OrdinalIgnoreCase))
                 {
                     matchingEvents.Add(e);
                 }
@@ -145,7 +143,7 @@ namespace PlannerApp
                 if (e.Id == newEvent.Id || e.IsAllDay || e.End == null)
                     continue;
 
-                if (e.Start < newEvent.End && newEvent.Start < e.End)
+                if (e.Start < newEvent.End.Value && newEvent.Start < e.End.Value)
                     return true;
             }
             return false;

@@ -483,6 +483,23 @@ namespace PlannerApp.Tests
             Assert.False(_manager.UpdateEvent(nonExisting));
         }
 
+        [Fact]
+        public void UpdateEvent_TimedEventOverlappingItsOwnPreviousSlot_ReturnsTrue()
+        {
+            Event original = TestEventFactory.CreateEvent();
+            Event updated = TestEventFactory.CreateEvent(
+                id: original.Id,
+                start: _baseDate.AddHours(0.5),
+                end: _baseDate.AddHours(1.5)
+            );
+            _manager.AddEvent(original);
+
+            Assert.True(_manager.UpdateEvent(updated));
+            Event? saved = _manager.GetEventById(original.Id);
+            Assert.NotNull(saved);
+            EventAssert.AssertEventsEqual(updated, saved);
+        }
+
         // ==========================================
         // 5. DELETE EVENT TESTS
         // ==========================================
@@ -539,6 +556,13 @@ namespace PlannerApp.Tests
         public void Constructor_NullStorage_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => new EventManager(null!));
+        }
+
+        [Fact]
+        public void Constructor_StorageReturnsNull_InitializesEmptyList()
+        {
+            EventManager manager = new EventManager(new NullReturningStorage());
+            Assert.Empty(manager.GetAllEvents());
         }
 
         [Fact]
