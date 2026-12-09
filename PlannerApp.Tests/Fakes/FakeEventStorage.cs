@@ -42,4 +42,9 @@ namespace PlannerApp.Tests.Fakes
             }).ToList();
         }
     }
+    public class NullReturningStorage : IEventStorage
+    {
+        public List<Event> LoadAll() => null!;
+        public void SaveAll(IEnumerable<Event> events) { }
+    }
 }

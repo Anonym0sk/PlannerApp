@@ -1,4 +1,5 @@
 ﻿using PlannerApp.Data;
+using PlannerApp.Tests.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,7 +14,7 @@ namespace PlannerApp.Tests
         private readonly string _filePath;
         private readonly JsonEventStorage _storage;
         private readonly EventManager _manager;
-        private readonly DateTime _baseTime = new DateTime(2026, 5, 10, 9, 0, 0);
+        private readonly DateTime _baseTime = TestEventFactory.BaseDate;
 
         public PlannerIntegrationTests()
         {
@@ -29,18 +30,6 @@ namespace PlannerApp.Tests
             return new EventManager(newStorage);
         }
 
-        private static void AssertEventsEqual(Event expected, Event actual)
-        {
-            Assert.Equal(expected.Id, actual.Id);
-            Assert.Equal(expected.Name, actual.Name);
-            Assert.Equal(expected.Category, actual.Category);
-            Assert.Equal(expected.Description, actual.Description);
-            Assert.Equal(expected.Notes, actual.Notes);
-            Assert.Equal(expected.Start, actual.Start);
-            Assert.Equal(expected.End, actual.End);
-            Assert.Equal(expected.IsAllDay, actual.IsAllDay);
-        }
-
         public void Dispose()
         {
             if (Directory.Exists(_tmpDir))
@@ -50,37 +39,16 @@ namespace PlannerApp.Tests
         [Fact]
         public void FullCrudLifecycle_AcrossAppRestarts_PersistsAllChanges()
         {
-            Event firstEvent = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime,
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
-            Event secondEvent = new Event
-            {
-                Name = "Dentist Appointment",
-                Category = "Health",
-                Description = "Routine check-up",
-                Notes = "Bring insurance card",
-                Start = _baseTime.AddDays(5),
-                End = _baseTime.AddDays(5).AddHours(1),
-                IsAllDay = false
-            };
-            Event updatedFirstEvent = new Event
-            {
-                Id = firstEvent.Id,
-                Name = "Extended bird watching",
-                Category = "Entertainment",
-                Description = "Today i wanna see a swallow",
-                Notes = "Be excited",
-                Start = _baseTime.AddDays(-1),
-                End = null,
-                IsAllDay = true
-            };
+            Event firstEvent = TestEventFactory.CreateEvent();
+            Event secondEvent = TestEventFactory.CreateEvent(start: _baseTime.AddHours(2));
+            Event updatedFirstEvent = TestEventFactory.CreateEvent(
+                id: firstEvent.Id,
+                name: "Extended bird watching",
+                category: "Entertainment",
+                description: "Today i wanna see a swallow",
+                notes: "Be excited",
+                start: _baseTime.AddDays(-1)
+            );
 
             Assert.True(_manager.AddEvent(firstEvent));
             Assert.True(_manager.AddEvent(secondEvent));
@@ -91,32 +59,14 @@ namespace PlannerApp.Tests
             List<Event> events = restartedManager.GetAllEvents();
 
             Event persisted = Assert.Single(events);
-            AssertEventsEqual(updatedFirstEvent, persisted);
+            EventAssert.AssertEventsEqual(updatedFirstEvent, persisted);
         }
 
         [Fact]
         public void RestartedManager_DetectsConflictWithPreviouslyPersistedEvent()
         {
-            Event firstEvent = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime,
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
-            Event firstEventOverlap = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime.AddHours(0.5),
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
+            Event firstEvent = TestEventFactory.CreateEvent();
+            Event firstEventOverlap = TestEventFactory.CreateEvent(start: _baseTime.AddHours(0.5));
 
             Assert.True(_manager.AddEvent(firstEvent));
 
@@ -129,62 +79,26 @@ namespace PlannerApp.Tests
         [Fact]
         public void FailedOperations_DoNotCorruptPersistedState()
         {
-            Event firstEvent = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime,
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
-            Event firstEventOverlap = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime.AddHours(0.5),
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
-            Event firstEventNonExistent = new Event
-            {
-                Name = "Illusion",
-                Category = "Magic",
-                Description = "I don't exist",
-                Notes = "You can't see me",
-                Start = _baseTime.AddHours(26),
-                End = null,
-                IsAllDay = true
-            };
+            Event firstEvent = TestEventFactory.CreateEvent();
+            Event firstEventOverlap = TestEventFactory.CreateEvent(start: _baseTime.AddHours(0.5));
+            Event firstEventNonExistent = TestEventFactory.CreateEvent();
 
             Assert.True(_manager.AddEvent(firstEvent));
             Assert.False(_manager.AddEvent(firstEventOverlap));
             Assert.False(_manager.UpdateEvent(firstEventNonExistent));
-            Assert.False(_manager.DeleteEvent(Guid.NewGuid())); // deleting non-existent event
+            Assert.False(_manager.DeleteEvent(firstEventNonExistent.Id));
 
             EventManager restartedManager = RestartApp();
             List<Event> events = restartedManager.GetAllEvents();
 
             Event persisted = Assert.Single(events);
-            AssertEventsEqual(firstEvent, persisted);
+            EventAssert.AssertEventsEqual(firstEvent, persisted);
         }
 
         [Fact]
         public void DeleteAllEvents_PersistsEmptyStateAcrossRestart()
         {
-            Event firstEvent = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime,
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
+            Event firstEvent = TestEventFactory.CreateEvent();
 
             Assert.True(_manager.AddEvent(firstEvent));
             Assert.True(_manager.DeleteEvent(firstEvent.Id));
@@ -207,87 +121,57 @@ namespace PlannerApp.Tests
         [Fact]
         public void RestartedManager_UpdateEvent_EnforcesConflictRulesAcrossPersistedEvents()
         {
-            Event firstEvent = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime,
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
-            Event secondEvent = new Event
-            {
-                Name = "Dentist Appointment",
-                Category = "Health",
-                Description = "Routine check-up",
-                Notes = "Bring insurance card",
-                Start = _baseTime.AddHours(2),
-                End = _baseTime.AddHours(3),
-                IsAllDay = false
-            };
+            Event firstEvent = TestEventFactory.CreateEvent();
+            Event secondEvent = TestEventFactory.CreateEvent(
+                name: "Dentist Appointment",
+                category: "Health",
+                description: "Routine check-up",
+                notes: "Bring insurance card",
+                start: _baseTime.AddHours(2)
+            );
 
             Assert.True(_manager.AddEvent(firstEvent));
             Assert.True(_manager.AddEvent(secondEvent));
 
             EventManager restartedManager = RestartApp();
 
-            Event conflictingUpdate = new Event
-            {
-                Id = firstEvent.Id,
-                Name = firstEvent.Name,
-                Category = firstEvent.Category,
-                Description = firstEvent.Description,
-                Notes = firstEvent.Notes,
-                Start = _baseTime.AddHours(2.5),
-                End = _baseTime.AddHours(3.5),
-                IsAllDay = false
-            };
+            Event conflictingUpdate = TestEventFactory.CreateEvent(
+                id: firstEvent.Id,
+                name: firstEvent.Name,
+                category: firstEvent.Category,
+                description: firstEvent.Description,
+                notes: firstEvent.Notes,
+                start: _baseTime.AddHours(2.5)
+            );
             Assert.False(restartedManager.UpdateEvent(conflictingUpdate));
 
-            Event validUpdate = new Event
-            {
-                Id = firstEvent.Id,
-                Name = "Late bird watching",
-                Category = firstEvent.Category,
-                Description = firstEvent.Description,
-                Notes = firstEvent.Notes,
-                Start = _baseTime.AddMinutes(15),
-                End = _baseTime.AddHours(1).AddMinutes(15),
-                IsAllDay = false
-            };
+            Event validUpdate = TestEventFactory.CreateEvent(
+                id: firstEvent.Id,
+                name: "Late bird watching",
+                category: firstEvent.Category,
+                description: firstEvent.Description,
+                notes: firstEvent.Notes,
+                start: _baseTime.AddMinutes(15)
+            );
             Assert.True(restartedManager.UpdateEvent(validUpdate));
 
             EventManager secondRestartManager = RestartApp();
             Event? persistedFirst = secondRestartManager.GetEventById(firstEvent.Id);
             Assert.NotNull(persistedFirst);
-            AssertEventsEqual(validUpdate, persistedFirst);
+            EventAssert.AssertEventsEqual(validUpdate, persistedFirst);
         }
 
         [Fact]
         public void RestartedManager_QueryMethods_WorkOnPersistedEvents()
         {
-            Event matchingEvent = new Event
-            {
-                Name = "Bird watching",
-                Category = "Hobby",
-                Description = "Today i wanna see a raven",
-                Notes = "Prepare camera",
-                Start = _baseTime,
-                End = _baseTime.AddHours(1),
-                IsAllDay = false
-            };
-            Event otherDayEvent = new Event
-            {
-                Name = "Dentist Appointment",
-                Category = "Health",
-                Description = "Routine check-up",
-                Notes = "Bring insurance card",
-                Start = _baseTime.AddDays(3),
-                End = _baseTime.AddDays(3).AddHours(1),
-                IsAllDay = false
-            };
+            Event matchingEvent = TestEventFactory.CreateEvent();
+            Event otherDayEvent = TestEventFactory.CreateEvent(
+                name: "Dentist Appointment",
+                category: "Health",
+                description: "Routine check-up",
+                notes: "Bring insurance card",
+                start: _baseTime.AddDays(3).AddHours(2)
+            );
 
             Assert.True(_manager.AddEvent(matchingEvent));
             Assert.True(_manager.AddEvent(otherDayEvent));
@@ -296,11 +180,11 @@ namespace PlannerApp.Tests
 
             List<Event> byCategory = restartedManager.GetEventsByCategory("hobby");
             Event foundByCategory = Assert.Single(byCategory);
-            AssertEventsEqual(matchingEvent, foundByCategory);
+            EventAssert.AssertEventsEqual(matchingEvent, foundByCategory);
 
             List<Event> byDate = restartedManager.GetEventsByDate(_baseTime.Date);
             Event foundByDate = Assert.Single(byDate);
-            AssertEventsEqual(matchingEvent, foundByDate);
+            EventAssert.AssertEventsEqual(matchingEvent, foundByDate);
         }
     }
 }
