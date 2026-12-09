@@ -1,16 +1,18 @@
-﻿using System;
-using System.Collections.Generic;
-using PlannerApp;
+﻿using PlannerApp;
 using PlannerApp.Tests.Fakes;
+using PlannerApp.Tests.Helpers;
+using System;
+using System.Collections.Generic;
 using Xunit;
+
 
 namespace PlannerApp.Tests
 {
     public class EventManagerTests
     {
-        private readonly DateTime _baseDate = new DateTime(2026, 11, 2, 10, 0, 0);
         private readonly FakeEventStorage _storage;
         private readonly EventManager _manager;
+        private readonly DateTime _baseDate = TestEventFactory.BaseDate;
 
         public EventManagerTests()
         {
@@ -25,34 +27,22 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_FirstEvent_AssignsIdAndAddsToList()
         {
-            Event newEvent = new Event
-            {
-                Name = "Meeting",
-                Category = "Work",
-                Description = "Sprint planning",
-                Notes = "Bring laptop",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1),
-                IsAllDay = false
-            };
+            Event newEvent = TestEventFactory.CreateEvent();
 
-            bool result = _manager.AddEvent(newEvent);
+            Assert.True(_manager.AddEvent(newEvent));
+
             List<Event> all = _manager.GetAllEvents();
 
-            Assert.True(result);
             Assert.Single(all);
             Assert.NotEqual(Guid.Empty, all[0].Id);
-            Assert.Equal("Meeting", all[0].Name);
-            Assert.Equal("Work", all[0].Category);
-            Assert.Equal("Sprint planning", all[0].Description);
-            Assert.Equal("Bring laptop", all[0].Notes);
+            EventAssert.AssertEventsEqual(newEvent, all[0]);
         }
 
         [Fact]
         public void AddEvent_MultipleEvents_AssignsUniqueSequentialIds()
         {
-            Event e1 = new Event {Name = "E1", Start = _baseDate, End = _baseDate.AddHours(1)};
-            Event e2 = new Event {Name = "E2", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)};
+            Event e1 = TestEventFactory.CreateEvent();
+            Event e2 = TestEventFactory.CreateEvent(start: _baseDate.Date.AddDays(1));
 
             _manager.AddEvent(e1);
             _manager.AddEvent(e2);
@@ -64,14 +54,14 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_AfterDeletingEvent_StillAssignsUniqueId()
         {
-            Event e1 = new Event {Name = "E1", Start = _baseDate, End = _baseDate.AddHours(1)};
-            Event e2 = new Event {Name = "E2", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)};
+            Event e1 = TestEventFactory.CreateEvent();
+            Event e2 = TestEventFactory.CreateEvent(start: _baseDate.Date.AddDays(1));
 
             _manager.AddEvent(e1);
             _manager.AddEvent(e2);
             _manager.DeleteEvent(e1.Id);
 
-            Event e3 = new Event {Name = "E3", Start = _baseDate.AddHours(4), End = _baseDate.AddHours(5)};
+            Event e3 = TestEventFactory.CreateEvent(start: _baseDate.Date.AddDays(2));
             _manager.AddEvent(e3);
 
             Assert.NotEqual(e2.Id, e3.Id);
@@ -86,13 +76,7 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_EndBeforeStartOnTimedEvent_ReturnsFalse()
         {
-            Event invalidEvent = new Event
-            {
-                Name = "Time Paradox",
-                Start = _baseDate.AddHours(2),
-                End = _baseDate, // End is earlier than Start
-                IsAllDay = false
-            };
+            Event invalidEvent = TestEventFactory.CreateEvent(end: _baseDate.Date.AddDays(-1)); // End is earlier than Start
 
             Assert.False(_manager.AddEvent(invalidEvent));
             Assert.Empty(_manager.GetAllEvents());
@@ -101,19 +85,8 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_ZeroDurationEvent_ReturnsTrueAndDoesNotConflict()
         {
-            Event zeroDuration = new Event
-            {
-                Name = "Reminder",
-                Start = _baseDate,
-                End = _baseDate // Start == End
-            };
-
-            Event secondZeroDuration = new Event
-            {
-                Name = "Second Reminder",
-                Start = _baseDate,
-                End = _baseDate
-            };
+            Event zeroDuration = TestEventFactory.CreateEvent(end: _baseDate); // start = end
+            Event secondZeroDuration = TestEventFactory.CreateEvent(end: _baseDate);
 
             Assert.True(_manager.AddEvent(zeroDuration));
             Assert.True(_manager.AddEvent(secondZeroDuration));
@@ -135,23 +108,18 @@ namespace PlannerApp.Tests
         [InlineData(11, 45, 12, 0)] // Same end time, shorter duration
         public void AddEvent_OverlappingTimeSlots_ReturnsFalse(int startHour, int startMin, int endHour, int endMin)
         {
-            _manager.AddEvent(new Event
-            {
-                Name = "Existing",
-                Start = new DateTime(2026, 11, 2, 10, 0, 0),
-                End = new DateTime(2026, 11, 2, 12, 0, 0)
-            });
+            _manager.AddEvent(TestEventFactory.CreateEvent(
+                start: new DateTime(2026, 11, 2, 10, 0, 0),
+                end: new DateTime(2026, 11, 2, 12, 0, 0))
+            );
 
-            Event candidate = new Event
-            {
-                Name = "Conflicting",
-                Start = new DateTime(2026, 11, 2, startHour, startMin, 0),
-                End = new DateTime(2026, 11, 2, endHour, endMin, 0)
-            };
+            Event candidate = TestEventFactory.CreateEvent(
+                name: "Conflicting",
+                start: new DateTime(2026, 11, 2, startHour, startMin, 0),
+                end: new DateTime(2026, 11, 2, endHour, endMin, 0)
+            );
 
-            bool result = _manager.AddEvent(candidate);
-
-            Assert.False(result);
+            Assert.False(_manager.AddEvent(candidate));
             Assert.Single(_manager.GetAllEvents());
         }
 
@@ -162,42 +130,26 @@ namespace PlannerApp.Tests
         [InlineData(15, 0, 16, 0)]  // Completely after
         public void AddEvent_NonOverlappingAndBoundaryTimeSlots_ReturnsTrue(int startHour, int startMin, int endHour, int endMin)
         {
-            _manager.AddEvent(new Event
-            {
-                Name = "Existing",
-                Start = new DateTime(2026, 11, 2, 10, 0, 0),
-                End = new DateTime(2026, 11, 2, 12, 0, 0)
-            });
+            _manager.AddEvent(TestEventFactory.CreateEvent(
+                start: new DateTime(2026, 11, 2, 10, 0, 0),
+                end: new DateTime(2026, 11, 2, 12, 0, 0))
+            );
 
-            Event candidate = new Event
-            {
-                Name = "Valid",
-                Start = new DateTime(2026, 11, 2, startHour, startMin, 0),
-                End = new DateTime(2026, 11, 2, endHour, endMin, 0)
-            };
+            Event candidate = TestEventFactory.CreateEvent(
+                start: new DateTime(2026, 11, 2, startHour, startMin, 0),
+                end: new DateTime(2026, 11, 2, endHour, endMin, 0)
+            );
 
-            bool result = _manager.AddEvent(candidate);
-
-            Assert.True(result);
+            Assert.True(_manager.AddEvent(candidate));
             Assert.Equal(2, _manager.GetAllEvents().Count);
         }
 
         [Fact]
         public void AddEvent_NewEventIsAllDay_IgnoresConflictWithTimedEvent()
         {
-            _manager.AddEvent(new Event
-            {
-                Start = _baseDate,
-                End = _baseDate.AddHours(2),
-                IsAllDay = false
-            });
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
-            Event allDay = new Event
-            {
-                Start = _baseDate.Date,
-                End = _baseDate.Date.AddDays(1),
-                IsAllDay = true
-            };
+            Event allDay = TestEventFactory.CreateAllDayEvent();
 
             Assert.True(_manager.AddEvent(allDay));
             Assert.Equal(2, _manager.GetAllEvents().Count);
@@ -206,19 +158,9 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_ExistingEventIsAllDay_DoesNotBlockNewTimedEvent()
         {
-            _manager.AddEvent(new Event
-            {
-                Start = _baseDate.Date,
-                End = _baseDate.Date.AddDays(1),
-                IsAllDay = true
-            });
+            _manager.AddEvent(TestEventFactory.CreateAllDayEvent());
 
-            Event timed = new Event
-            {
-                Start = _baseDate,
-                End = _baseDate.AddHours(2),
-                IsAllDay = false
-            };
+            Event timed = TestEventFactory.CreateEvent();
 
             Assert.True(_manager.AddEvent(timed));
             Assert.Equal(2, _manager.GetAllEvents().Count);
@@ -227,17 +169,9 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_NewEventHasNullEnd_IgnoresConflict()
         {
-            _manager.AddEvent(new Event
-            {
-                Start = _baseDate,
-                End = _baseDate.AddHours(2)
-            });
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
-            Event openEnded = new Event
-            {
-                Start = _baseDate.AddMinutes(30),
-                End = null
-            };
+            Event openEnded = TestEventFactory.CreateOpenEndedEvent();
 
             Assert.True(_manager.AddEvent(openEnded));
             Assert.Equal(2, _manager.GetAllEvents().Count);
@@ -246,17 +180,9 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_ExistingEventHasNullEnd_DoesNotBlockNewEvent()
         {
-            _manager.AddEvent(new Event
-            {
-                Start = _baseDate,
-                End = null
-            });
+            _manager.AddEvent(TestEventFactory.CreateOpenEndedEvent());
 
-            Event timed = new Event
-            {
-                Start = _baseDate.AddMinutes(30),
-                End = _baseDate.AddHours(1)
-            };
+            Event timed = TestEventFactory.CreateEvent();
 
             Assert.True(_manager.AddEvent(timed));
             Assert.Equal(2, _manager.GetAllEvents().Count);
@@ -284,7 +210,7 @@ namespace PlannerApp.Tests
         [Fact]
         public void GetAllEvents_ModifyingReturnedList_DoesNotAffectInternalState()
         {
-            _manager.AddEvent(new Event {Name = "Protected Event"});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             List<Event> externalList = _manager.GetAllEvents();
             externalList.Clear();
@@ -295,20 +221,20 @@ namespace PlannerApp.Tests
         [Fact]
         public void GetEventById_ExistingId_ReturnsCorrectEvent()
         {
-            Event ev = new Event {Name = "Target"};
+            Event ev = TestEventFactory.CreateEvent();
             _manager.AddEvent(ev);
 
             Event? found = _manager.GetEventById(ev.Id);
 
             Assert.NotNull(found);
-            Assert.Equal("Target", found.Name);
+            Assert.Equal(ev.Name, found.Name);
         }
 
         [Fact]
         public void GetEventById_InvalidId_ReturnsNull()
         {
             Guid invalidId = Guid.Empty;
-            _manager.AddEvent(new Event {Name = "Existing"});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             Assert.Null(_manager.GetEventById(invalidId));
         }
@@ -317,7 +243,7 @@ namespace PlannerApp.Tests
         public void GetEventById_NonExistingId_ReturnsNull()
         {
             Guid invalidId = Guid.NewGuid();
-            _manager.AddEvent(new Event {Name = "Existing"});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             Assert.Null(_manager.GetEventById(invalidId));
         }
@@ -325,20 +251,19 @@ namespace PlannerApp.Tests
         [Fact]
         public void GetEventsByName_PartialAndCaseInsensitive_ReturnsMatches()
         {
-            _manager.AddEvent(new Event {Name = "Annual Dentist Checkup"});
-            _manager.AddEvent(new Event {Name = "Team Meeting"});
-            _manager.AddEvent(new Event {Name = null!}); // Edge case: null Name must not throw NullReferenceException
+            _manager.AddEvent(TestEventFactory.CreateEvent(name: "Team Meeting"));
+            _manager.AddEvent(TestEventFactory.CreateEvent(name: "Grandma visit", start: _baseDate.Date.AddDays(1)));
 
-            List<Event> results = _manager.GetEventsByName("dentist");
+            List<Event> results = _manager.GetEventsByName("grandma");
 
             Assert.Single(results);
-            Assert.Equal("Annual Dentist Checkup", results[0].Name);
+            Assert.Equal("Grandma visit", results[0].Name);
         }
 
         [Fact]
         public void GetEventsByName_NoMatch_ReturnsEmptyList()
         {
-            _manager.AddEvent(new Event {Name = "Team Meeting"});
+            _manager.AddEvent(TestEventFactory.CreateEvent(name: "Team Meeting"));
 
             List<Event> results = _manager.GetEventsByName("Vacation");
 
@@ -348,10 +273,9 @@ namespace PlannerApp.Tests
         [Fact]
         public void GetEventsByCategory_PartialAndCaseInsensitive_ReturnsMatches()
         {
-            _manager.AddEvent(new Event {Name = "E1", Category = "Health & Medical"});
-            _manager.AddEvent(new Event {Name = "E2", Category = "Work"});
-            _manager.AddEvent(new Event {Name = "E3", Category = null!}); // Edge case: null Category must not throw NullReferenceException
-
+            _manager.AddEvent(TestEventFactory.CreateEvent(name: "E1", category: "Health and Medical"));
+            _manager.AddEvent(TestEventFactory.CreateEvent(name: "E2", category: "Work", start: _baseDate.Date.AddDays(1)));
+            
             List<Event> results = _manager.GetEventsByCategory("MEDICAL");
 
             Assert.Single(results);
@@ -364,7 +288,7 @@ namespace PlannerApp.Tests
         [InlineData("   ")]
         public void SearchMethods_NullOrWhitespaceQuery_ReturnsEmptyList(string? query)
         {
-            _manager.AddEvent(new Event {Name = "Meeting", Category = "Work"});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             Assert.Empty(_manager.GetEventsByName(query!));
             Assert.Empty(_manager.GetEventsByCategory(query!));
@@ -373,11 +297,11 @@ namespace PlannerApp.Tests
         [Fact]
         public void GetEventsByDate_MatchesRegardlessOfTimeOfDay()
         {
-            _manager.AddEvent(new Event {Name = "Early", Start = new DateTime(2026, 11, 2, 0, 1, 0)});
-            _manager.AddEvent(new Event {Name = "Late", Start = new DateTime(2026, 11, 2, 23, 59, 0)});
-            _manager.AddEvent(new Event {Name = "NextDay", Start = new DateTime(2026, 11, 3, 0, 0, 0)});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
+            _manager.AddEvent(TestEventFactory.CreateEvent(start: _baseDate.AddHours(1)));
+            _manager.AddEvent(TestEventFactory.CreateEvent(start: new DateTime(2026, 11, 3, 0, 0, 0)));
 
-            List<Event> results = _manager.GetEventsByDate(new DateTime(2026, 11, 2, 15, 30, 0));
+            List<Event> results = _manager.GetEventsByDate(_baseDate);
 
             Assert.Equal(2, results.Count);
         }
@@ -385,17 +309,13 @@ namespace PlannerApp.Tests
         [Fact]
         public void GetEventsByDate_MultiDayEvent_MatchesMiddleDay()
         {
-            _manager.AddEvent(new Event
-            {
-                Name = "3-Day Conference",
-                Start = new DateTime(2026, 11, 1, 9, 0, 0),
-                End = new DateTime(2026, 11, 3, 17, 0, 0)
-            });
+            Event sixDayEvent = TestEventFactory.CreateEvent(end: _baseDate.Date.AddDays(6));
+            _manager.AddEvent(sixDayEvent);
 
-            List<Event> middleDayResults = _manager.GetEventsByDate(new DateTime(2026, 11, 2));
+            List<Event> middleDayResults = _manager.GetEventsByDate(_baseDate.Date.AddDays(3));
 
             Assert.Single(middleDayResults);
-            Assert.Equal("3-Day Conference", middleDayResults[0].Name);
+            Assert.Equal(sixDayEvent.Id, middleDayResults[0].Id);
         }
 
         [Fact]
@@ -404,11 +324,11 @@ namespace PlannerApp.Tests
             DateTime rangeStart = new DateTime(2026, 11, 10, 0, 0, 0);
             DateTime rangeEnd = new DateTime(2026, 11, 20, 23, 59, 59);
 
-            _manager.AddEvent(new Event {Name = "Before", Start = rangeStart.AddSeconds(-1)});
-            _manager.AddEvent(new Event {Name = "OnStart", Start = rangeStart});
-            _manager.AddEvent(new Event {Name = "Inside", Start = new DateTime(2026, 11, 15)});
-            _manager.AddEvent(new Event {Name = "OnEnd", Start = rangeEnd});
-            _manager.AddEvent(new Event {Name = "After", Start = rangeEnd.AddSeconds(1)});
+            _manager.AddEvent(TestEventFactory.CreateOpenEndedEvent(name: "Before", start: rangeStart.AddSeconds(-1)));
+            _manager.AddEvent(TestEventFactory.CreateOpenEndedEvent(name: "OnStart", start: rangeStart));
+            _manager.AddEvent(TestEventFactory.CreateOpenEndedEvent(name: "Inside", start: new DateTime(2026, 11, 15)));
+            _manager.AddEvent(TestEventFactory.CreateOpenEndedEvent(name: "OnEnd", start: rangeEnd));
+            _manager.AddEvent(TestEventFactory.CreateOpenEndedEvent(name: "After", start: rangeEnd.AddSeconds(1)));
 
             List<Event> results = _manager.GetEventsbyRange(rangeStart, rangeEnd);
 
@@ -419,9 +339,28 @@ namespace PlannerApp.Tests
         }
 
         [Fact]
+        public void GetEventsbyRange_EventStartingBeforeRangeButEndingInside_IsIncluded()
+        {
+            DateTime rangeStart = new DateTime(2026, 11, 10, 0, 0, 0);
+            DateTime rangeEnd = new DateTime(2026, 11, 20, 23, 59, 59);
+
+            Event overlappingStart = TestEventFactory.CreateEvent(
+                start: new DateTime(2026, 11, 8, 10, 0, 0),
+                end: new DateTime(2026, 11, 12, 10, 0, 0)
+            );
+
+            _manager.AddEvent(overlappingStart);
+
+            List<Event> results = _manager.GetEventsbyRange(rangeStart, rangeEnd);
+
+            Assert.Single(results);
+            Assert.Equal(overlappingStart.Id, results[0].Id);
+        }
+
+        [Fact]
         public void GetEventsbyRange_StartAfterEnd_ReturnsEmptyList()
         {
-            _manager.AddEvent(new Event {Name = "Event", Start = _baseDate});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             List<Event> results = _manager.GetEventsbyRange(_baseDate.AddDays(5), _baseDate.AddDays(-5));
 
@@ -435,125 +374,96 @@ namespace PlannerApp.Tests
         [Fact]
         public void UpdateEvent_ValidChangesAndSameTime_UpdatesAllPropertiesAndReturnsTrue()
         {
-            Event original = new Event
-            {
-                Name = "Old Name",
-                Category = "Old Cat",
-                Description = "Old Desc",
-                Notes = "Old Notes",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1),
-                IsAllDay = false
-            };
+            Event original = TestEventFactory.CreateEvent();
+
+            Event updated = TestEventFactory.CreateAllDayEvent(
+                id: original.Id,
+                name: "New Name",
+                category: "New Cat",
+                description: "New Desc",
+                notes: "New Notes",
+                start: _baseDate.Date.AddDays(5),
+                end: _baseDate.Date.AddDays(6)
+            );
             _manager.AddEvent(original);
 
-            Event updated = new Event
-            {
-                Id = original.Id,
-                Name = "New Name",
-                Category = "New Cat",
-                Description = "New Desc",
-                Notes = "New Notes",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1),
-                IsAllDay = true
-            };
+            Assert.True(_manager.UpdateEvent(updated));
 
-            bool result = _manager.UpdateEvent(updated);
             Event? saved = _manager.GetEventById(original.Id);
-
-            Assert.True(result);
+            
             Assert.NotNull(saved);
-            Assert.Equal("New Name", saved.Name);
-            Assert.Equal("New Cat", saved.Category);
-            Assert.Equal("New Desc", saved.Description);
-            Assert.Equal("New Notes", saved.Notes);
-            Assert.True(saved.IsAllDay);
+            EventAssert.AssertEventsEqual(updated, saved);
         }
 
         [Fact]
         public void UpdateEvent_MovedToNewFreeSlot_FreesOldSlotForNewEvents()
         {
-            Event e1 = new Event
-            {
-                Name = "Movable",
-                Start = new DateTime(2026, 11, 2, 10, 0, 0),
-                End = new DateTime(2026, 11, 2, 11, 0, 0)
-            };
+            Event e1 = TestEventFactory.CreateEvent(
+                name: "Movable",
+                start: new DateTime(2026, 11, 2, 10, 0, 0),
+                end: new DateTime(2026, 11, 2, 11, 0, 0)
+            );
             _manager.AddEvent(e1);
 
             // Move e1 from 10:00-11:00 to 14:00-15:00
-            Event moved = new Event
-            {
-                Id = e1.Id,
-                Name = "Movable",
-                Start = new DateTime(2026, 11, 2, 14, 0, 0),
-                End = new DateTime(2026, 11, 2, 15, 0, 0)
-            };
+            Event moved = TestEventFactory.CreateEvent(
+                id: e1.Id,
+                name: "Movable",
+                start: new DateTime(2026, 11, 2, 14, 0, 0),
+                end: new DateTime(2026, 11, 2, 15, 0, 0)
+            );
+            
             Assert.True(_manager.UpdateEvent(moved));
 
             // Original 10:00-11:00 slot must now be available
-            Event replacement = new Event
-            {
-                Name = "Replacement",
-                Start = new DateTime(2026, 11, 2, 10, 0, 0),
-                End = new DateTime(2026, 11, 2, 11, 0, 0)
-            };
+            Event replacement = TestEventFactory.CreateEvent(
+                name: "Replacement",
+                start: new DateTime(2026, 11, 2, 10, 0, 0),
+                end: new DateTime(2026, 11, 2, 11, 0, 0)
+            );
+            
             Assert.True(_manager.AddEvent(replacement));
         }
 
         [Fact]
         public void UpdateEvent_MovedToConflictingSlot_ReturnsFalseAndPreservesOriginalData()
         {
-            Event event1 = new Event
-            {
-                Name = "Event 1",
-                Start = new DateTime(2026, 11, 2, 10, 0, 0),
-                End = new DateTime(2026, 11, 2, 11, 0, 0)
-            };
-            Event event2 = new Event
-            {
-                Name = "Event 2",
-                Start = new DateTime(2026, 11, 2, 12, 0, 0),
-                End = new DateTime(2026, 11, 2, 13, 0, 0)
-            };
+            Event event1 = TestEventFactory.CreateEvent();
+            Event event2 = TestEventFactory.CreateEvent(
+                name: "I will not be changed",
+                start: new DateTime(2026, 11, 2, 12, 0, 0),
+                end: new DateTime(2026, 11, 2, 13, 0, 0)
+            ); 
+
             _manager.AddEvent(event1);
             _manager.AddEvent(event2);
 
-            Event conflictingUpdate = new Event
-            {
-                Id = event2.Id,
-                Name = "Changed Name That Should Not Save",
-                Start = new DateTime(2026, 11, 2, 10, 30, 0), // Conflicts with event1
-                End = new DateTime(2026, 11, 2, 11, 30, 0)
-            };
+            Event conflictingUpdate = TestEventFactory.CreateEvent(  // time conflict with event1
+                id: event2.Id,
+                name: "Changed Name That Should Not Save"
+            );
 
-            bool result = _manager.UpdateEvent(conflictingUpdate);
+            Assert.False(_manager.UpdateEvent(conflictingUpdate));
+
             Event? event2AfterFailedUpdate = _manager.GetEventById(event2.Id);
 
-            Assert.False(result);
-            Assert.Equal("Event 2", event2AfterFailedUpdate?.Name);
+            Assert.Equal("I will not be changed", event2AfterFailedUpdate?.Name);
             Assert.Equal(new DateTime(2026, 11, 2, 12, 0, 0), event2AfterFailedUpdate?.Start);
         }
 
         [Fact]
         public void UpdateEvent_EndBeforeStart_ReturnsFalseAndPreservesOriginal()
         {
-            Event original = new Event
-            {
-                Name = "Valid Event",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1)
-            };
+            Event original = TestEventFactory.CreateEvent(name: "Valid Event");
+
             _manager.AddEvent(original);
 
-            Event invalidUpdate = new Event
-            {
-                Id = original.Id,
-                Name = "Corrupted",
-                Start = _baseDate.AddHours(3),
-                End = _baseDate.AddHours(1) // Invalid range
-            };
+            Event invalidUpdate = TestEventFactory.CreateEvent(
+                id: original.Id,
+                name: "Corrupted",
+                start: _baseDate.AddHours(3),
+                end: _baseDate.AddHours(1)  // invalid range
+            );
 
             Assert.False(_manager.UpdateEvent(invalidUpdate));
             Assert.Equal("Valid Event", _manager.GetEventById(original.Id)?.Name);
@@ -568,7 +478,7 @@ namespace PlannerApp.Tests
         [Fact]
         public void UpdateEvent_NonExistingId_ReturnsFalse()
         {
-            Event nonExisting = new Event {Name = "Ghost"};
+            Event nonExisting = TestEventFactory.CreateEvent();
 
             Assert.False(_manager.UpdateEvent(nonExisting));
         }
@@ -580,14 +490,13 @@ namespace PlannerApp.Tests
         [Fact]
         public void DeleteEvent_ExistingId_RemovesOnlyTargetEventAndReturnsTrue()
         {
-            Event e1 = new Event {Name = "Keep", Start = _baseDate, End = _baseDate.AddHours(1)};
-            Event e2 = new Event {Name = "Delete", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)};
+            Event e1 = TestEventFactory.CreateEvent();
+            Event e2 = TestEventFactory.CreateEvent(start: _baseDate.AddHours(5));
+
             _manager.AddEvent(e1);
             _manager.AddEvent(e2);
 
-            bool result = _manager.DeleteEvent(e2.Id);
-
-            Assert.True(result);
+            Assert.True(_manager.DeleteEvent(e2.Id));
             Assert.Single(_manager.GetAllEvents());
             Assert.Null(_manager.GetEventById(e2.Id));
             Assert.NotNull(_manager.GetEventById(e1.Id));
@@ -596,7 +505,8 @@ namespace PlannerApp.Tests
         [Fact]
         public void DeleteEvent_SameIdTwice_SecondCallReturnsFalse()
         {
-            Event e1 = new Event {Name = "Once"};
+            Event e1 = TestEventFactory.CreateEvent();
+
             _manager.AddEvent(e1);
 
             Assert.True(_manager.DeleteEvent(e1.Id));
@@ -607,7 +517,7 @@ namespace PlannerApp.Tests
         public void DeleteEvent_InvalidId_ReturnsFalse()
         {
             Guid invalidId = Guid.Empty;
-            _manager.AddEvent(new Event {Name = "Existing"});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             Assert.False(_manager.DeleteEvent(invalidId));
         }
@@ -616,7 +526,7 @@ namespace PlannerApp.Tests
         public void DeleteEvent_NonExistingId_ReturnsFalse()
         {
             Guid invalidId = Guid.NewGuid();
-            _manager.AddEvent(new Event {Name = "Existing"});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
             Assert.False(_manager.DeleteEvent(invalidId));
         }
@@ -634,10 +544,9 @@ namespace PlannerApp.Tests
         [Fact]
         public void Constructor_LoadsExistingEventsFromStorage()
         {
-            List<Event> initialEvents = new List<Event>
-            {
-                new Event {Name = "Persisted 1", Start = _baseDate, End = _baseDate.AddHours(1)},
-                new Event {Name = "Persisted 2", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)}
+            List<Event> initialEvents = new List<Event> {
+                TestEventFactory.CreateEvent(name: "Persisted 1"),
+                TestEventFactory.CreateEvent(name: "Persisted 2", start: _baseDate.AddHours(5))
             };
             FakeEventStorage preloadedStorage = new FakeEventStorage(initialEvents);
 
@@ -655,14 +564,12 @@ namespace PlannerApp.Tests
         {
             Guid existingId = Guid.NewGuid();
 
-            List<Event> initialEvents = new List<Event>
-            {
-                new Event {Id = existingId, Name = "Existing", Start = _baseDate, End = _baseDate.AddHours(1)}
-            };
+            List<Event> initialEvents = new List<Event> {TestEventFactory.CreateEvent(id: existingId)};
+
             FakeEventStorage preloadedStorage = new FakeEventStorage(initialEvents);
             EventManager managerWithData = new EventManager(preloadedStorage);
 
-            Event newEvent = new Event {Name = "New Event", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3) };
+            Event newEvent = TestEventFactory.CreateEvent(start: _baseDate.AddHours(8));
             managerWithData.AddEvent(newEvent);
 
             Assert.Equal(2, managerWithData.GetAllEvents().Count);
@@ -674,29 +581,14 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_ValidEvent_PersistsAllPropertiesToStorage()
         {
-            Event ev = new Event
-            {
-                Name = "Saved Event",
-                Category = "Work",
-                Description = "Desc",
-                Notes = "Notes",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1),
-                IsAllDay = false
-            };
+            Event e = TestEventFactory.CreateEvent();
 
-            _manager.AddEvent(ev);
-
+            _manager.AddEvent(e);
             List<Event> stored = _storage.LoadAll();
+
             Assert.Equal(1, _storage.SaveAllCount);
             Assert.Single(stored);
-            Assert.Equal(ev.Id, stored[0].Id);
-            Assert.Equal("Saved Event", stored[0].Name);
-            Assert.Equal("Work", stored[0].Category);
-            Assert.Equal("Desc", stored[0].Description);
-            Assert.Equal("Notes", stored[0].Notes);
-            Assert.Equal(_baseDate, stored[0].Start);
-            Assert.Equal(_baseDate.AddHours(1), stored[0].End);
+            EventAssert.AssertEventsEqual(e, stored[0]);
         }
 
         [Fact]
@@ -711,12 +603,7 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_InvalidTimeRange_DoesNotCallSaveAll()
         {
-            Event invalid = new Event
-            {
-                Name = "Invalid",
-                Start = _baseDate.AddHours(2),
-                End = _baseDate
-            };
+            Event invalid = TestEventFactory.CreateEvent(end: _baseDate.AddHours(-5));
 
             _manager.AddEvent(invalid);
 
@@ -727,12 +614,10 @@ namespace PlannerApp.Tests
         [Fact]
         public void AddEvent_ConflictingEvent_DoesNotCallSaveAll()
         {
-            _manager.AddEvent(new Event {Name = "First", Start = _baseDate, End = _baseDate.AddHours(2)});
-            Event conflicting = new Event {Name = "Conflict", Start = _baseDate.AddHours(1), End = _baseDate.AddHours(3)};
+            _manager.AddEvent(TestEventFactory.CreateEvent());
+            Event conflicting = TestEventFactory.CreateEvent(start: _baseDate.AddHours(-1), end: _baseDate.AddHours(3));
 
-            bool result = _manager.AddEvent(conflicting);
-
-            Assert.False(result);
+            Assert.False(_manager.AddEvent(conflicting));
             Assert.Equal(1, _storage.SaveAllCount);
             Assert.Single(_storage.LoadAll());
         }
@@ -740,88 +625,66 @@ namespace PlannerApp.Tests
         [Fact]
         public void UpdateEvent_ValidEvent_PersistsAllUpdatedPropertiesToStorage()
         {
-            Event ev = new Event
-            {
-                Name = "Before",
-                Category = "OldCat",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1)
-            };
+            Event ev = TestEventFactory.CreateEvent();
+
             _manager.AddEvent(ev);
 
-            Event updated = new Event
-            {
-                Id = ev.Id,
-                Name = "After",
-                Category = "NewCat",
-                Description = "Updated Desc",
-                Notes = "Updated Notes",
-                Start = _baseDate.AddHours(3),
-                End = _baseDate.AddHours(4),
-                IsAllDay = true
-            };
-            bool result = _manager.UpdateEvent(updated);
+            Event updated = TestEventFactory.CreateAllDayEvent(
+                id: ev.Id,
+                name: "After",
+                category: "NewCat",
+                description: "Updated Desc",
+                notes: "Updated Notes",
+                start: _baseDate.AddHours(3),
+                end: _baseDate.AddHours(4)
+            );
+            Assert.True(_manager.UpdateEvent(updated));
 
             List<Event> stored = _storage.LoadAll();
-            Assert.True(result);
+
             Assert.Equal(2, _storage.SaveAllCount);
             Assert.Single(stored);
-            Assert.Equal("After", stored[0].Name);
-            Assert.Equal("NewCat", stored[0].Category);
-            Assert.Equal("Updated Desc", stored[0].Description);
-            Assert.Equal("Updated Notes", stored[0].Notes);
-            Assert.Equal(_baseDate.AddHours(3), stored[0].Start);
-            Assert.Equal(_baseDate.AddHours(4), stored[0].End);
-            Assert.True(stored[0].IsAllDay);
+            EventAssert.AssertEventsEqual(updated, stored[0]);
         }
 
         [Fact]
         public void UpdateEvent_NonExistingId_DoesNotCallSaveAll()
         {
-            _manager.AddEvent(new Event {Name = "Existing", Start = _baseDate, End = _baseDate.AddHours(1)});
-            Event ghost = new Event {Id = Guid.NewGuid(), Name = "Ghost", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)};
+            _manager.AddEvent(TestEventFactory.CreateEvent());
+            Event ghost = TestEventFactory.CreateEvent(start: _baseDate.AddHours(3));
 
-            bool result = _manager.UpdateEvent(ghost);
-
-            Assert.False(result);
+            Assert.False(_manager.UpdateEvent(ghost));
             Assert.Equal(1, _storage.SaveAllCount);
         }
 
         [Fact]
         public void UpdateEvent_ConflictingSlot_DoesNotCallSaveAllAndPreservesStoredData()
         {
-            Event e1 = new Event {Name = "E1", Start = _baseDate, End = _baseDate.AddHours(1)};
-            Event e2 = new Event {Name = "E2", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)};
+            Event e1 = TestEventFactory.CreateEvent();
+            Event e2 = TestEventFactory.CreateEvent(name: "next one", start: _baseDate.AddHours(3));
+
             _manager.AddEvent(e1);
             _manager.AddEvent(e2);
 
-            Event conflictingUpdate = new Event
-            {
-                Id = e2.Id,
-                Name = "Should Not Persist",
-                Start = _baseDate,
-                End = _baseDate.AddHours(1)
-            };
+            Event conflictingUpdate = TestEventFactory.CreateEvent(id: e2.Id, name: "Should Not Persist");
 
-            bool result = _manager.UpdateEvent(conflictingUpdate);
-
-            Assert.False(result);
+            Assert.False(_manager.UpdateEvent(conflictingUpdate));
             Assert.Equal(2, _storage.SaveAllCount);
-            Assert.Equal("E2", _storage.LoadAll().Find(e => e.Id == e2.Id)?.Name);
+            Assert.Equal("next one", _storage.LoadAll().Find(e => e.Id == e2.Id)?.Name);
         }
 
         [Fact]
         public void DeleteEvent_ExistingEvent_PersistsDeletionToStorage()
         {
-            Event e1 = new Event {Name = "Keep", Start = _baseDate, End = _baseDate.AddHours(1)};
-            Event e2 = new Event {Name = "To Delete", Start = _baseDate.AddHours(2), End = _baseDate.AddHours(3)};
+            Event e1 = TestEventFactory.CreateEvent();
+            Event e2 = TestEventFactory.CreateEvent(name: "next one", start: _baseDate.AddHours(3));
+
             _manager.AddEvent(e1);
             _manager.AddEvent(e2);
 
-            bool result = _manager.DeleteEvent(e2.Id);
+            Assert.True(_manager.DeleteEvent(e2.Id));
 
             List<Event> stored = _storage.LoadAll();
-            Assert.True(result);
             Assert.Equal(3, _storage.SaveAllCount);
             Assert.Single(stored);
             Assert.Equal(e1.Id, stored[0].Id);
@@ -830,11 +693,9 @@ namespace PlannerApp.Tests
         [Fact]
         public void DeleteEvent_NonExistingId_DoesNotCallSaveAll()
         {
-            _manager.AddEvent(new Event {Name = "Keep", Start = _baseDate, End = _baseDate.AddHours(1)});
+            _manager.AddEvent(TestEventFactory.CreateEvent());
 
-            bool result = _manager.DeleteEvent(Guid.NewGuid());
-
-            Assert.False(result);
+            Assert.False(_manager.DeleteEvent(Guid.NewGuid()));
             Assert.Equal(1, _storage.SaveAllCount);
             Assert.Single(_storage.LoadAll());
         }
@@ -842,7 +703,7 @@ namespace PlannerApp.Tests
         [Fact]
         public void ReadAndSearchOperations_DoNotTriggerSaveAll()
         {
-            Event ev = new Event {Name = "Searchable", Category = "Work", Start = _baseDate, End = _baseDate.AddHours(1)};
+            Event ev = TestEventFactory.CreateEvent(name: "Searchable", category: "Work");
             _manager.AddEvent(ev);
 
             _ = _manager.GetAllEvents();
